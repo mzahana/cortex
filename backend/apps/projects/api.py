@@ -728,14 +728,19 @@ class ProjectViewSet(viewsets.ModelViewSet):
         `Job` row created inside this transaction, dispatched on commit,
         polled at `GET /api/v1/jobs/{id}` until `download_url` appears.
 
-        Deliberately NOT the report PDF: that RENDERS (and rasterizes) the
-        financial record into one document; this ships the source files
-        byte-for-byte with a `manifest.csv`, which is what an audit actually
-        asks for.
+        Unlike the report PDF, which RENDERS the financial record into one
+        document, this ships the source files byte-for-byte with a
+        `manifest.csv` — plus, by default, a copy of that report (rendered
+        without embedded scans, since the originals sit beside it) and an
+        `expenses.xlsx`.
 
         Optional JSON body — `{"include_documents": bool (default true),
         "include_invoices": bool (default true), "include_asset_attachments":
-        bool (default false)}`. Asset attachments default OFF because they
+        bool (default false), "include_report": bool (default true)}`.
+        Invoices are the ORDER paperwork (bank statements + receipt scans),
+        not just pre-M8 per-item scans; `include_report` adds the rendered
+        report PDF, and an `expenses.xlsx` (Summary/Orders/Items) is always
+        included. Asset attachments default OFF because they
         are the one section that can be arbitrarily large (every photo of
         every asset on the project) and are usually not what an auditor
         wants; the archive has a hard size cap
@@ -756,6 +761,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         include_documents = _flag("include_documents", True)
         include_invoices = _flag("include_invoices", True)
         include_asset_attachments = _flag("include_asset_attachments", False)
+        include_report = _flag("include_report", True)
 
         job = Job.objects.create(
             tenant=request.user.tenant,
@@ -765,6 +771,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
                 "include_documents": include_documents,
                 "include_invoices": include_invoices,
                 "include_asset_attachments": include_asset_attachments,
+                "include_report": include_report,
             },
             created_by=request.user,
         )
@@ -790,6 +797,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
                 include_documents=include_documents,
                 include_invoices=include_invoices,
                 include_asset_attachments=include_asset_attachments,
+                include_report=include_report,
                 generated_by=request.user.email,
             )
         )

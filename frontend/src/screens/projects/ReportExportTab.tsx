@@ -63,6 +63,7 @@ export function ReportExportTab({ projectId }: ReportExportTabProps) {
   const [archiveDocuments, setArchiveDocuments] = useState(true);
   const [archiveInvoices, setArchiveInvoices] = useState(true);
   const [archiveAssetAttachments, setArchiveAssetAttachments] = useState(false);
+  const [archiveReport, setArchiveReport] = useState(true);
   const [selectedFields, setSelectedFields] = useState<string[]>(
     CSV_FIELDS.map((f) => f.value),
   );
@@ -188,10 +189,11 @@ export function ReportExportTab({ projectId }: ReportExportTabProps) {
           Download all documents (ZIP)
         </Title>
         <Text size="sm" c="dimmed" mb="sm">
-          The ORIGINAL files, not a rendered PDF — foldered by kind, with a
-          <code> manifest.csv</code> listing every file (size, uploader,
-          timestamp) and the expense ledger as CSV. This is the bundle to keep
-          locally or hand to an auditor.
+          The ORIGINAL files, foldered by kind, plus an{" "}
+          <code>expenses.xlsx</code> spreadsheet (every order with its date,
+          amount and invoice folder, and every item), the project report PDF,
+          and a <code>manifest.csv</code> listing every file. This is the
+          bundle to keep locally or hand to an auditor.
         </Text>
 
         {!archivePolling && !archiveDone && (
@@ -213,13 +215,23 @@ export function ReportExportTab({ projectId }: ReportExportTabProps) {
             />
             <Checkbox
               label="Invoice / receipt scans"
-              description="One folder per expense"
+              description="Bank statements and receipts, one folder per order"
               checked={archiveInvoices}
               onChange={(event) =>
                 setArchiveInvoices(event.currentTarget.checked)
               }
               mb="xs"
               data-testid="archive-include-invoices"
+            />
+            <Checkbox
+              label="Project report PDF"
+              description="The same report as above; it lists the scans, whose originals are in the ZIP"
+              checked={archiveReport}
+              onChange={(event) =>
+                setArchiveReport(event.currentTarget.checked)
+              }
+              mb="xs"
+              data-testid="archive-include-report"
             />
             <Checkbox
               label="Asset attachments"
@@ -237,13 +249,15 @@ export function ReportExportTab({ projectId }: ReportExportTabProps) {
                   includeDocuments: archiveDocuments,
                   includeInvoices: archiveInvoices,
                   includeAssetAttachments: archiveAssetAttachments,
+                  includeReport: archiveReport,
                 })
               }
               loading={archiveSubmitting}
               disabled={
                 !archiveDocuments &&
                 !archiveInvoices &&
-                !archiveAssetAttachments
+                !archiveAssetAttachments &&
+                !archiveReport
               }
               data-testid="generate-archive-button"
             >

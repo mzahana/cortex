@@ -848,6 +848,7 @@ export const api = {
       includeDocuments?: boolean;
       includeInvoices?: boolean;
       includeAssetAttachments?: boolean;
+      includeReport?: boolean;
     },
   ): Promise<Job> {
     return request<Job>(`/projects/${projectId}/archive/`, {
@@ -856,6 +857,7 @@ export const api = {
         include_documents: options?.includeDocuments ?? true,
         include_invoices: options?.includeInvoices ?? true,
         include_asset_attachments: options?.includeAssetAttachments ?? false,
+        include_report: options?.includeReport ?? true,
       },
     });
   },

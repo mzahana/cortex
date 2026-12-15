@@ -8,6 +8,7 @@ export interface ProjectArchiveOptions {
   includeDocuments?: boolean;
   includeInvoices?: boolean;
   includeAssetAttachments?: boolean;
+  includeReport?: boolean;
 }
 
 interface UseProjectArchiveJobResult {

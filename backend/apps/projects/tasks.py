@@ -113,6 +113,7 @@ def generate_project_archive_zip(
     include_documents: bool = True,
     include_invoices: bool = True,
     include_asset_attachments: bool = False,
+    include_report: bool = True,
     generated_by: str = "",
 ) -> None:
     """Bundle a project's original documents/attachments into one structured
@@ -147,6 +148,7 @@ def generate_project_archive_zip(
                 include_documents=include_documents,
                 include_invoices=include_invoices,
                 include_asset_attachments=include_asset_attachments,
+                include_report=include_report,
                 generated_by=generated_by,
             )
             storage_key, filename = save_project_archive(

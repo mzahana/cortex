@@ -872,6 +872,29 @@ def resolve_project_report_data(
                     _invoice_row(f"{order_label} ({where})", attachment, bucket, images)
                 )
 
+    # Receipts recorded against this project's items but not yet matched to a
+    # bank charge. They have no order to sit under, so — like legacy scans
+    # with no order — they go to the appendix. Omitting them let the project
+    # ZIP (`apps.projects.archive._add_invoices`, which files them under
+    # `invoices/unreconciled-receipts/`) list paperwork the report did not.
+    from apps.finance.models import Purchase
+
+    unreconciled = (
+        Purchase.objects.filter(payment__isnull=True, expenses__project=project)
+        .distinct()
+        .prefetch_related("attachments")
+        .order_by("date", "id")
+    )
+    for purchase in unreconciled:
+        label = (
+            f"Unreconciled receipt {purchase.receipt_number or purchase.id} — "
+            f"{purchase.date.isoformat()} · {purchase.vendor or 'Unknown vendor'}"
+        )
+        for attachment in purchase.attachments.all():
+            row = _invoice_row(label, attachment, legacy_scan_files, None)
+            invoices.append(row)
+            orphan_invoices.append(row)
+
     # Pre-M8 expenses that own their invoice scan directly. If the expense has
     # since been linked to a receipt, the scan belongs to that receipt's order
     # and renders there like any other — where the paperwork is *stored* is a
