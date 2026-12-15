@@ -419,17 +419,50 @@ def save_expense_attachment_file(
 # --- Report PDF (Slice 3, `apps.projects.tasks.generate_project_report_pdf`) -
 
 
+# The asset table shows each photo as a 0.5in square (`.asset-photo`), so
+# ~200px is already >350 DPI. Embedding the ORIGINAL instead (a 3-5 MB phone
+# photo per asset, base64-inlined, then fully decoded by WeasyPrint) is what
+# got the worker OOM-killed (768 MB cap) on a ~190-asset project: the report
+# — and the project ZIP, which includes it — never finished.
+_ASSET_THUMBNAIL_PX = 200
+
+
+def _asset_thumbnail_jpeg(raw_image_bytes: bytes) -> bytes | None:
+    """Small JPEG thumbnail of a photo, or `None` if it can't be decoded.
+
+    `draft()` lets Pillow decode a JPEG at 1/2-1/8 scale straight from the DCT
+    data, so even a 12 MP photo never materializes at full size here.
+    `exif_transpose` keeps phone photos the right way up.
+    """
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(BytesIO(raw_image_bytes)) as opened:
+            opened.draft("RGB", (_ASSET_THUMBNAIL_PX * 2, _ASSET_THUMBNAIL_PX * 2))
+            img = ImageOps.exif_transpose(opened)
+            img = img.convert("RGB")
+            img.thumbnail((_ASSET_THUMBNAIL_PX, _ASSET_THUMBNAIL_PX), Image.Resampling.LANCZOS)
+            out = BytesIO()
+            img.save(out, format="JPEG", quality=82, optimize=True)
+            return out.getvalue()
+    except Exception:  # noqa: BLE001 - undecodable image = no thumbnail, never a failed report
+        return None
+
+
 def _asset_photo_data_uri(asset: Asset) -> str | None:
-    """Best-effort base64 data URI for `asset`'s most recently uploaded
-    photo attachment (task spec: "include a thumbnail ... if one exists and
-    it renders cleanly (skip gracefully if not)"). `asset.attachments` is
-    prefetched by the caller ordered `-created_at` (`Attachment.Meta.
-    ordering`), so `[0]` is the most recent — "primary" here just means
-    "latest photo on file", there is no separate primary-photo flag on
-    `Attachment`. Any failure reading the file off the storage backend (
-    missing/corrupt, non-image content type, ...) is swallowed and `None` is
-    returned rather than failing the whole report render — a report with 50
-    assets should never 500 because ONE photo went missing from the volume.
+    """Best-effort base64 data URI thumbnail of `asset`'s most recently
+    uploaded photo attachment (task spec: "include a thumbnail ... if one
+    exists and it renders cleanly (skip gracefully if not)"). `asset.
+    attachments` is prefetched by the caller ordered `-created_at`
+    (`Attachment.Meta.ordering`), so `[0]` is the most recent — "primary" here
+    just means "latest photo on file", there is no separate primary-photo flag
+    on `Attachment`. Any failure reading or decoding the file (missing/
+    corrupt, non-image content type, ...) is swallowed and `None` is returned
+    rather than failing the whole report render — a report with 50 assets
+    should never 500 because ONE photo went missing from the volume.
+
+    Always a small JPEG (`_asset_thumbnail_jpeg`), never the original bytes —
+    see `_ASSET_THUMBNAIL_PX` for why that matters on this NAS.
     """
     import base64
 
@@ -446,8 +479,12 @@ def _asset_photo_data_uri(asset: Asset) -> str | None:
         return None
     if not raw:
         return None
-    encoded = base64.b64encode(raw).decode("ascii")
-    return f"data:{content_type};base64,{encoded}"
+    thumbnail = _asset_thumbnail_jpeg(raw)
+    del raw
+    if thumbnail is None:
+        return None
+    encoded = base64.b64encode(thumbnail).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
 
 
 # Code-review finding: the invoice scan now renders LARGE in the report

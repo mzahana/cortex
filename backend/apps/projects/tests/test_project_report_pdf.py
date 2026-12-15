@@ -245,9 +245,13 @@ class TestResolveProjectReportData:
             asset = AssetFactory(
                 tenant=tenant, category=asset_category, project=project, name="Photographed"
             )
-            # 1x1 PNG bytes -- doesn't need to be a real image beyond having
-            # an `image/*` content type; `_asset_photo_data_uri` only checks
-            # the stored `content_type`, not the byte contents themselves.
+            # A real (large) photo: the report must embed a small thumbnail,
+            # never the original — full-size originals OOM-killed the worker
+            # on a ~190-asset project.
+            from PIL import Image
+
+            big = io.BytesIO()
+            Image.new("RGB", (3000, 2000), (200, 30, 30)).save(big, format="PNG")
             Attachment.all_objects.create(
                 tenant=tenant,
                 asset=asset,
@@ -259,13 +263,42 @@ class TestResolveProjectReportData:
             )
             from django.core.files.storage import default_storage
 
-            default_storage.save("attachments/x/1/fake.png", io.BytesIO(b"\x89PNG\r\n\x1a\n"))
+            default_storage.save("attachments/x/1/fake.png", io.BytesIO(big.getvalue()))
 
             data = resolve_project_report_data(_reload_project(project))
 
         assert len(data.assets) == 1
-        assert data.assets[0].photo_data_uri is not None
-        assert data.assets[0].photo_data_uri.startswith("data:image/png;base64,")
+        uri = data.assets[0].photo_data_uri
+        assert uri is not None
+        assert uri.startswith("data:image/jpeg;base64,")
+        import base64
+
+        thumb = Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1])))
+        assert max(thumb.size) <= 200
+        assert thumb.size == (200, 133)  # aspect ratio kept
+
+    def test_undecodable_photo_is_skipped_not_fatal(self, settings, tmp_path):
+        settings.MEDIA_ROOT = str(tmp_path)
+        tenant = TenantFactory()
+        project = ProjectFactory(tenant=tenant)
+        asset_category = CategoryFactory(tenant=tenant)
+        with tenant_context(tenant.id):
+            asset = AssetFactory(tenant=tenant, category=asset_category, project=project)
+            Attachment.all_objects.create(
+                tenant=tenant,
+                asset=asset,
+                kind="photo",
+                storage_key="attachments/x/1/garbage.png",
+                filename="garbage.png",
+                content_type="image/png",
+                size=8,
+            )
+            from django.core.files.storage import default_storage
+
+            default_storage.save("attachments/x/1/garbage.png", io.BytesIO(b"\x89PNG\r\n\x1a\n"))
+            data = resolve_project_report_data(_reload_project(project))
+
+        assert data.assets[0].photo_data_uri is None
 
     def test_missing_photo_file_skips_gracefully(self, settings, tmp_path):
         """Task spec: "skip gracefully if not" (renders cleanly) -- a
