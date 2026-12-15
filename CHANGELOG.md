@@ -20,6 +20,20 @@ matching `## [X.Y.Z]` section here all agree. See "Cutting a release" in
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-15
+
+### Fixed
+
+- **The project report PDF, and the project ZIP that includes it, no longer
+  runs the worker out of memory on projects with many assets.** The asset
+  table embedded every asset's ORIGINAL photo (several MB each from a phone),
+  only to display it as a half-inch square. On a ~190-asset project the
+  worker (768 MB cap) was OOM-killed mid-render and the job stayed "running"
+  forever. Photos are now embedded as small JPEG thumbnails (200 px). A
+  190-asset test project now peaks at ~250 MB for the whole ZIP, report
+  included; the old code was killed on the same data. Asset photos in the
+  report look the same; the PDF is also much smaller.
+
 ## [0.18.1] - 2026-12-15
 
 ### Fixed
