@@ -20,6 +20,45 @@ matching `## [X.Y.Z]` section here all agree. See "Cutting a release" in
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-15
+
+### Fixed
+
+- **"Download all documents (ZIP)" now contains every order's invoices.** The
+  archive only collected scans attached directly to an expense line (the
+  pre-orders way of storing them), so a project with 58 orders produced an
+  `invoices/` folder with 3 entries. It now collects each order's bank
+  statement and receipt scans, one folder per order
+  (`invoices/order-NNN-<paid date>-<vendor>/`, numbered exactly as in the
+  report PDF), plus receipts not yet matched to a bank charge
+  (`invoices/unreconciled-receipts/`) and legacy per-item scans with no order
+  (`invoices/unlinked-expenses/`). The same bug was fixed in the report PDF
+  earlier; the two now read the same orders.
+- **The report PDF now lists receipts not yet matched to a bank charge** in its
+  appendix. They were in no export before; the report and the ZIP now list
+  exactly the same paperwork.
+
+### Added
+
+- The project ZIP now includes **`expenses.xlsx`**, a spreadsheet that opens in
+  Excel and Google Sheets. It has three sheets: *Summary* (budget, spent,
+  remaining, spend by category); *Orders* (one row per bank charge, as the
+  Expenses tab lists them, with paid date, vendor, amount, receipt numbers,
+  whether the statement is on file, and the invoice folder in the ZIP); and
+  *Items* (every line item with its order number). Dates and amounts are real
+  values with filters and totals rows. `expenses.csv` is still included.
+- The project ZIP now includes the **project report PDF**, controlled by a new
+  "Project report PDF" checkbox (on by default). This copy lists receipt scans
+  by filename instead of embedding them, because the original scans are already
+  in `invoices/` and embedding them inside the ZIP job could exhaust the
+  NAS worker's memory. The Report tab still produces the version with scans
+  embedded. If the report can't be rendered, the ZIP is still produced and
+  `README.txt` says why.
+- Spreadsheet safety: text that starts with `=` (e.g. a vendor name) is stored
+  as plain text, never as a formula, and stray control characters from pasted
+  PDF text are stripped instead of failing the export. Totals are omitted, with
+  a note, where a column mixes currencies.
+
 ## [0.18.0] - 2026-11-25
 
 ### Upgrade notes
