@@ -20,6 +20,45 @@ matching `## [X.Y.Z]` section here all agree. See "Cutting a release" in
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-16
+
+### Fixed
+
+- **Leaving the Report tab no longer loses a ZIP or report being prepared.**
+  The job always kept running on the server, but the page forgot it, so
+  coming back showed a blank form and the finished file was unreachable; the
+  only way forward was preparing it again. The tab now picks up your latest
+  ZIP and report for the project when it opens: still preparing (progress
+  resumes) or ready (Download button, with when it was prepared). New
+  read-only endpoint `GET /api/v1/projects/{id}/exports/latest/`, behind the
+  same `expense.view` permission as generating them, returning only your own
+  jobs.
+- **A job interrupted mid-run (worker restart, out-of-memory kill, task time
+  limit) no longer says "running" forever.** The nightly cleanup marks such
+  jobs as failed ("Interrupted before it finished. Please start it again."),
+  the Report tab never resumes one, and while a ZIP or report is preparing
+  there is now a **Start over** button. Failures older than an hour are no
+  longer shown again on every visit.
+
+### Added
+
+- **Generated files no longer pile up on the server.** Project ZIPs, report
+  PDFs, label sheets, expense packs and audit checklists can always be
+  regenerated, but were kept forever (a large project's ZIP is hundreds of
+  MB). Now:
+  - preparing a new one deletes your previous one of the same kind for the
+    same project (other people's files are never touched);
+  - a nightly cleanup (00:00 UTC / 03:00 Riyadh, run by the existing `beat`
+    container) deletes generated files older than 7 days, and clears the
+    older copies that had already piled up.
+
+  Only generated files are ever deleted, never uploaded photos, scans,
+  documents or import files, and never a file whose job is still running.
+  The retention is configurable with the optional
+  `GENERATED_FILE_RETENTION_DAYS` env var (default 7, minimum 1); the Report
+  tab shows the configured value. No `.env` change is needed. Label sheets
+  carry no project, so a new label sheet replaces your previous one.
+
 ## [0.18.2] - 2026-12-15
 
 ### Fixed
