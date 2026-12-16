@@ -121,6 +121,14 @@ class Job(TenantScopedModel):
                 "updated_at",
             ]
         )
+        # Keep only the newest output per (type, user, project/order) — older
+        # copies are regenerable and would otherwise pile up on the NAS
+        # forever. Never raises (guarded inside), so a housekeeping hiccup
+        # can never turn this finished job into a failed one; see
+        # `apps.jobs.cleanup`.
+        from .cleanup import supersede_older_results
+
+        supersede_older_results(self)
 
     def mark_failed(self, *, error: str) -> None:
         from django.utils import timezone

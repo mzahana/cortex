@@ -78,6 +78,10 @@ PROJECT_ACTION_PERMISSION_MAP: dict[str, str] = {
     # M8 §6.3: the checklist names charges and amounts, so it sits behind the
     # same financial boundary as the report it complements.
     "audit_readiness": EXPENSE_VIEW,
+    # Read-only lookup of the caller's own latest ZIP/report job for this
+    # project, so the Report tab can resume after navigation. Same gate as
+    # generating them: it hands back their download links.
+    "latest_exports": EXPENSE_VIEW,
 }
 
 

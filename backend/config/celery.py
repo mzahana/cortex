@@ -49,6 +49,13 @@ app.conf.beat_schedule = {
         "task": "apps.reservations.expire_stale_reservations",
         "schedule": crontab(minute=0),
     },
+    # Generated ZIPs/PDFs are regenerable copies; without this they piled up
+    # on the NAS forever (`apps.jobs.cleanup`). 00:00 UTC = 03:00 Riyadh,
+    # the quietest hour for a lab.
+    "jobs-purge-generated-files": {
+        "task": "apps.jobs.purge_generated_files",
+        "schedule": crontab(hour=0, minute=0),
+    },
 }
 
 

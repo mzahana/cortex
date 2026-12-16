@@ -192,6 +192,11 @@ CELERY_TASK_TIME_LIMIT = env.int("CELERY_TASK_TIME_LIMIT", default=300)
 CELERY_WORKER_MAX_TASKS_PER_CHILD = 200
 CELERY_TIMEZONE = "UTC"
 
+# Days a generated ZIP/PDF (project archive, report, labels, ...) is kept
+# before the nightly sweep deletes it (`apps.jobs.cleanup`). Only the newest
+# per user/project is kept even within this window.
+GENERATED_FILE_RETENTION_DAYS = env.int("GENERATED_FILE_RETENTION_DAYS", default=7)
+
 # --- Auth / passwords ----------------------------------------------------------
 AUTH_PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.Argon2PasswordHasher",

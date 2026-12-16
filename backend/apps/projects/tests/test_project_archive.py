@@ -660,3 +660,176 @@ class TestReviewFindings:
             with django_assert_max_num_queries(30):
                 archive_file, _ = build_project_archive(project=project, include_report=False)
         archive_file.close()
+
+
+class TestLatestExportsEndpoint:
+    """`GET /projects/{id}/exports/latest/` — lets the Report tab resume a ZIP
+    or report that kept preparing after the user navigated away (reported:
+    coming back showed a blank form and the finished ZIP was unreachable)."""
+
+    def _admin(self, client, tenant):
+        admin = UserFactory(tenant=tenant)
+        upgrade_tenant_wide_role(admin, ROLE_ADMIN)
+        _login(client, tenant, admin)
+        return admin
+
+    def _job(self, tenant, user, project, job_type, **fields):
+        return Job.all_objects.create(
+            tenant=tenant,
+            created_by=user,
+            job_type=job_type,
+            params={"project_id": project.id},
+            **fields,
+        )
+
+    def test_returns_the_callers_latest_archive_and_report(self, client):
+        tenant = TenantFactory()
+        project = ProjectFactory(tenant=tenant, code="G-060")
+        admin = self._admin(client, tenant)
+        self._job(
+            tenant,
+            admin,
+            project,
+            "project_archive_zip",
+            status="succeeded",
+            result_key="project-archives/1/old.zip",
+        )
+        latest = self._job(tenant, admin, project, "project_archive_zip", status="running")
+        report = self._job(
+            tenant,
+            admin,
+            project,
+            "project_report_pdf",
+            status="succeeded",
+            result_key="project-reports/1/r.pdf",
+        )
+
+        body = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+
+        assert body["archive"]["id"] == str(latest.id)
+        assert body["archive"]["status"] == "running"
+        assert body["report"]["id"] == str(report.id)
+        assert body["report"]["download_url"] == "/media/project-reports/1/r.pdf"
+
+    def test_nothing_to_resume_is_null(self, client):
+        tenant = TenantFactory()
+        project = ProjectFactory(tenant=tenant, code="G-061")
+        self._admin(client, tenant)
+
+        body = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+
+        assert body["archive"] is None and body["report"] is None
+
+    def test_a_cleaned_up_file_is_not_offered(self, client):
+        tenant = TenantFactory()
+        project = ProjectFactory(tenant=tenant, code="G-062")
+        admin = self._admin(client, tenant)
+        self._job(tenant, admin, project, "project_archive_zip", status="succeeded", result_key="")
+
+        body = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+
+        assert body["archive"] is None
+
+    def test_only_the_callers_own_jobs_for_this_project(self, client):
+        tenant = TenantFactory()
+        project = ProjectFactory(tenant=tenant, code="G-063")
+        other_project = ProjectFactory(tenant=tenant, code="G-064")
+        colleague = UserFactory(tenant=tenant)
+        self._job(tenant, colleague, project, "project_archive_zip", status="running")
+        admin = self._admin(client, tenant)
+        self._job(tenant, admin, other_project, "project_archive_zip", status="running")
+
+        body = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+
+        assert body["archive"] is None
+
+    def test_plain_member_is_denied(self, client):
+        tenant = TenantFactory()
+        project = ProjectFactory(tenant=tenant, code="G-065")
+        member = UserFactory(tenant=tenant)
+        upgrade_tenant_wide_role(member, ROLE_MEMBER)
+        _login(client, tenant, member)
+
+        response = client.get(f"/api/v1/projects/{project.id}/exports/latest/")
+
+        assert response.status_code == 403
+
+    def test_cross_tenant_project_is_not_reachable(self, client):
+        tenant_a, tenant_b = TenantFactory(), TenantFactory()
+        theirs = ProjectFactory(tenant=tenant_b, code="G-066")
+        self._admin(client, tenant_a)
+
+        response = client.get(f"/api/v1/projects/{theirs.id}/exports/latest/")
+
+        assert response.status_code == 404
+
+
+class TestLatestExportsReviewFindings:
+    def _setup(self, client):
+        tenant = TenantFactory()
+        project = ProjectFactory(tenant=tenant, code="G-070")
+        admin = UserFactory(tenant=tenant)
+        upgrade_tenant_wide_role(admin, ROLE_ADMIN)
+        _login(client, tenant, admin)
+        return tenant, project, admin
+
+    def _job(self, tenant, user, project, *, age_minutes=0, **fields):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        job = Job.all_objects.create(
+            tenant=tenant,
+            created_by=user,
+            job_type="project_archive_zip",
+            params={"project_id": project.id},
+            **fields,
+        )
+        when = timezone.now() - timedelta(minutes=age_minutes)
+        Job.all_objects.filter(pk=job.pk).update(created_at=when)
+        if fields.get("status") == "failed":
+            Job.all_objects.filter(pk=job.pk).update(finished_at=when)
+        return job
+
+    def test_a_job_stuck_running_is_not_adopted(self, client, settings):
+        """Adopting it would show "Collecting files…" forever with no way out."""
+        settings.CELERY_TASK_TIME_LIMIT = 300
+        tenant, project, admin = self._setup(client)
+        self._job(tenant, admin, project, status="running", age_minutes=60)
+
+        body = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+
+        assert body["archive"] is None
+
+    def test_a_recent_failure_is_shown_but_an_old_one_is_not(self, client):
+        tenant, project, admin = self._setup(client)
+        self._job(tenant, admin, project, status="failed", error="too big", age_minutes=5)
+        recent = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+        assert recent["archive"]["status"] == "failed"
+
+        Job.all_objects.filter(created_by=admin).delete()
+        self._job(tenant, admin, project, status="failed", error="too big", age_minutes=180)
+        old = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+        assert old["archive"] is None
+
+    def test_retention_days_is_reported(self, client, settings):
+        settings.GENERATED_FILE_RETENTION_DAYS = 5
+        _, project, _ = self._setup(client)
+
+        body = client.get(f"/api/v1/projects/{project.id}/exports/latest/").json()
+
+        assert body["retention_days"] == 5
+
+    def test_lead_of_another_project_is_denied(self, client):
+        tenant = TenantFactory()
+        mine = ProjectFactory(tenant=tenant, code="G-071")
+        theirs = ProjectFactory(tenant=tenant, code="G-072")
+        lead = UserFactory(tenant=tenant)
+        add_project_membership(lead, mine, ROLE_PROJECT_LEAD)
+        _login(client, tenant, lead)
+
+        assert client.get(f"/api/v1/projects/{mine.id}/exports/latest/").status_code == 200
+        assert client.get(f"/api/v1/projects/{theirs.id}/exports/latest/").status_code in (
+            403,
+            404,
+        )

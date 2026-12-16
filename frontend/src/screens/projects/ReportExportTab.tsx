@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -26,6 +26,17 @@ const CSV_FIELDS: { value: string; label: string }[] = [
   { value: "asset", label: "Asset" },
 ];
 
+/** "today 14:02" / "Dec 12, 14:02" — when a ready file was prepared. */
+function preparedAt(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return sameDay
+    ? `today ${time}`
+    : `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
+
 interface ReportExportTabProps {
   projectId: number;
 }
@@ -52,18 +63,41 @@ interface ReportExportTabProps {
  * handled outcome" posture as everywhere else in this app.
  */
 export function ReportExportTab({ projectId }: ReportExportTabProps) {
-  const { job, submitting, error, generate, reset } = useProjectReportJob();
+  const { job, submitting, error, generate, reset, adopt } = useProjectReportJob();
   const {
     job: archiveJob,
     submitting: archiveSubmitting,
     error: archiveError,
     generate: generateArchive,
     reset: resetArchive,
+    adopt: adoptArchive,
   } = useProjectArchiveJob();
+
+  // Both jobs keep running in the background if the user leaves this tab;
+  // pick up the latest of each on return instead of showing a blank form
+  // (and making them prepare the same ZIP again). Best-effort: if the lookup
+  // fails the tab simply starts fresh, exactly as before.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getLatestProjectExports(projectId)
+      .then((latest) => {
+        if (cancelled) return;
+        if (latest.retention_days) setRetentionDays(latest.retention_days);
+        if (latest.archive) adoptArchive(latest.archive);
+        if (latest.report) adopt(latest.report);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, adopt, adoptArchive]);
   const [archiveDocuments, setArchiveDocuments] = useState(true);
   const [archiveInvoices, setArchiveInvoices] = useState(true);
   const [archiveAssetAttachments, setArchiveAssetAttachments] = useState(false);
   const [archiveReport, setArchiveReport] = useState(true);
+  // How long the server keeps a generated file (`GENERATED_FILE_RETENTION_DAYS`).
+  const [retentionDays, setRetentionDays] = useState(7);
   const [selectedFields, setSelectedFields] = useState<string[]>(
     CSV_FIELDS.map((f) => f.value),
   );
@@ -150,12 +184,24 @@ export function ReportExportTab({ projectId }: ReportExportTabProps) {
             <Text c="dimmed">
               {job?.status === "running" ? "Rendering your report…" : "Queued…"}
             </Text>
+            <Button
+              variant="subtle"
+              size="xs"
+              onClick={reset}
+              data-testid="report-start-over"
+            >
+              Start over
+            </Button>
           </Group>
         )}
 
         {isDone && job?.status === "succeeded" && (
           <Stack gap="sm" data-testid="report-job-succeeded">
             <Text fw={600}>Your report is ready.</Text>
+            <Text size="sm" c="dimmed" data-testid="report-prepared-at">
+              Prepared {preparedAt(job.finished_at ?? job.created_at)}. Kept for{" "}
+              {retentionDays} days; generating a new one replaces it.
+            </Text>
             <Group>
               <Button
                 component="a"
@@ -274,12 +320,24 @@ export function ReportExportTab({ projectId }: ReportExportTabProps) {
                 ? "Collecting files…"
                 : "Queued…"}
             </Text>
+            <Button
+              variant="subtle"
+              size="xs"
+              onClick={resetArchive}
+              data-testid="archive-start-over"
+            >
+              Start over
+            </Button>
           </Group>
         )}
 
         {archiveDone && archiveJob?.status === "succeeded" && (
           <Stack gap="sm" data-testid="archive-job-succeeded">
             <Text fw={600}>Your archive is ready.</Text>
+            <Text size="sm" c="dimmed" data-testid="archive-prepared-at">
+              Prepared {preparedAt(archiveJob.finished_at ?? archiveJob.created_at)}.
+              Kept for {retentionDays} days; preparing a new one replaces it.
+            </Text>
             <Group>
               <Button
                 component="a"
@@ -290,7 +348,7 @@ export function ReportExportTab({ projectId }: ReportExportTabProps) {
                 Download ZIP
               </Button>
               <Button variant="light" onClick={resetArchive}>
-                Prepare another
+                Prepare a new one
               </Button>
             </Group>
           </Stack>

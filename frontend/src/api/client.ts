@@ -55,6 +55,7 @@ import type {
   ImportMapping,
   ImportOnDuplicate,
   Job,
+  LatestProjectExports,
   LabelGenerateRequest,
   ListParams,
   Location,
@@ -823,19 +824,19 @@ export const api = {
     return `${API_BASE}/projects/${projectId}/export.csv/${query}`;
   },
 
-  /** `POST /api/v1/projects/{id}/report/` — requires `expense.view` scoped
-   * to this project (the report inlines the same redacted financial
-   * figures, `apps.projects.permissions.PROJECT_ACTION_PERMISSION_MAP`
-   * doc comment). Enqueues the PDF-render job and returns it immediately
-   * (`202`, `queued`) — same job-poll contract as `generateLabels`: poll
-   * `api.getJob(job.id)` until `status` lands on `succeeded`/`failed`.
-   * `options.includeInvoiceScans` opts into embedding each invoice/receipt
-   * image directly in the rendered PDF (bigger file); `options.
-   * includeProjectDocuments` opts into appending the full pages of each
-   * uploaded project document (proposals, contracts, progress reports,
-   * other) onto the end of the PDF (can make it much larger). Both default
-   * to `false`, matching the server's defaults when the fields are
-   * omitted. */
+  /** `GET /api/v1/projects/{id}/exports/latest/` — the caller's most recent
+   * project ZIP and report-PDF jobs for this project (each `null` when there
+   * is none, or its file has been cleaned up). The Report tab uses it to
+   * resume a job that kept running after the user navigated away.
+   * `retention_days` is how long the server keeps a generated file. */
+  async getLatestProjectExports(
+    projectId: number,
+  ): Promise<LatestProjectExports> {
+    return request<LatestProjectExports>(
+      `/projects/${projectId}/exports/latest/`,
+    );
+  },
+
   /** `POST /api/v1/projects/{id}/archive/` — enqueue the structured ZIP
    * bundle of this project's ORIGINAL documents/attachments (not a rendered
    * PDF). Returns a `queued` `Job`; poll `getJob` until `succeeded`, then
@@ -1128,6 +1129,19 @@ export const api = {
     });
   },
 
+  /** `POST /api/v1/projects/{id}/report/` — requires `expense.view` scoped
+   * to this project (the report inlines the same redacted financial
+   * figures, `apps.projects.permissions.PROJECT_ACTION_PERMISSION_MAP`
+   * doc comment). Enqueues the PDF-render job and returns it immediately
+   * (`202`, `queued`) — same job-poll contract as `generateLabels`: poll
+   * `api.getJob(job.id)` until `status` lands on `succeeded`/`failed`.
+   * `options.includeInvoiceScans` opts into embedding each invoice/receipt
+   * image directly in the rendered PDF (bigger file); `options.
+   * includeProjectDocuments` opts into appending the full pages of each
+   * uploaded project document (proposals, contracts, progress reports,
+   * other) onto the end of the PDF (can make it much larger). Both default
+   * to `false`, matching the server's defaults when the fields are
+   * omitted. */
   async generateProjectReport(
     projectId: number,
     options?: {

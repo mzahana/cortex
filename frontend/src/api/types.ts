@@ -1171,6 +1171,14 @@ export type JobStatus = "queued" | "running" | "succeeded" | "failed";
  * directly by nginx (same trust model `Attachment.storage_key` already uses,
  * see `apps.jobs.serializers.JobSerializer` doc comment), not a JSON/API
  * response — fetch/`<a href>` it directly. */
+/** `GET /projects/{id}/exports/latest/` — the caller's latest ZIP/report
+ * jobs for a project, for resuming them on the Report tab. */
+export interface LatestProjectExports {
+  archive: Job | null;
+  report: Job | null;
+  retention_days: number;
+}
+
 export interface Job {
   id: string;
   job_type: string;

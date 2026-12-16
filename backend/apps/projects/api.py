@@ -685,6 +685,70 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
         return Response(JobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
 
+    @action(detail=True, methods=["get"], url_path="exports/latest")
+    def latest_exports(self, request, pk=None):
+        """`GET /api/v1/projects/{id}/exports/latest/` — the caller's most
+        recent project ZIP and report-PDF jobs for this project:
+        `{"archive": Job | null, "report": Job | null, "retention_days": int}`.
+
+        Why: those jobs run in Celery and keep going if the user leaves the
+        Report tab, but the page only held the job id in memory — coming back
+        showed a blank form, the finished file was unreachable, and the only
+        way forward was preparing it all again. The tab now calls this on
+        load and resumes polling / shows the download.
+
+        Only the caller's OWN jobs (`Job` is private to its creator,
+        `apps.jobs.api`), filtered to this project, and gated on
+        `expense.view` for it like generating them is. A succeeded job whose
+        file has since been cleaned up (`apps.jobs.cleanup`) is reported as
+        `null` — there is nothing left to download; so is a job stuck
+        queued/running past `apps.jobs.cleanup.stale_after` (it died without
+        reporting), and a failure more than an hour old. Read-only: not audited
+        (the export itself was audited when it was requested).
+        """
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.jobs.cleanup import is_stale, retention_days
+
+        project = self.get_object()
+        now = timezone.now()
+        recent_failure = timedelta(hours=1)
+
+        def _latest(job_type: str):
+            job = (
+                Job.objects.filter(
+                    created_by=request.user,
+                    job_type=job_type,
+                    params__project_id=project.id,
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            if job is None:
+                return None
+            if job.status == Job.Status.SUCCEEDED and not job.result_key:
+                return None  # file already cleaned up — nothing to download
+            if is_stale(job, now):
+                # Died mid-run (OOM kill, deploy, time limit) without ever
+                # reaching `mark_failed`; adopting it would show a spinner
+                # that never ends. The nightly sweep marks it FAILED.
+                return None
+            if job.status == Job.Status.FAILED and (
+                job.finished_at is None or job.finished_at < now - recent_failure
+            ):
+                return None  # an old failure is history, not something to show on every visit
+            return JobSerializer(job).data
+
+        return Response(
+            {
+                "archive": _latest("project_archive_zip"),
+                "report": _latest("project_report_pdf"),
+                "retention_days": retention_days(),
+            }
+        )
+
     @action(detail=True, methods=["post"], url_path="audit-readiness")
     def audit_readiness(self, request, pk=None):
         """`POST /api/v1/projects/{id}/audit-readiness/` — enqueue the

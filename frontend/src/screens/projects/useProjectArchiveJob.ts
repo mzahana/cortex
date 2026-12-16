@@ -17,6 +17,10 @@ interface UseProjectArchiveJobResult {
   error: string | null;
   generate: (projectId: number, options?: ProjectArchiveOptions) => Promise<void>;
   reset: () => void;
+  /** Pick up an existing job (e.g. one still running from before the user
+   * navigated away) and resume polling it. Ignored once the user has
+   * generated or reset anything on this page — their action wins. */
+  adopt: (job: Job) => void;
 }
 
 /**
@@ -86,5 +90,10 @@ export function useProjectArchiveJob(): UseProjectArchiveJobResult {
     setSubmitting(false);
   }, []);
 
-  return { job, submitting, error, generate, reset };
+  const adopt = useCallback((existing: Job) => {
+    if (requestIdRef.current !== 0) return;
+    setJob((current) => current ?? existing);
+  }, []);
+
+  return { job, submitting, error, generate, reset, adopt };
 }
