@@ -42,6 +42,7 @@ row, same as guessing another tenant's numeric id already does).
 from __future__ import annotations
 
 import logging
+import re
 
 import django_filters as filters
 from django.contrib.postgres.search import SearchQuery, SearchRank
@@ -144,6 +145,15 @@ class AssetFilterSet(filters.FilterSet):
 class AssetSearchFilter(BaseFilterBackend):
     """`?search=` (docs/api-and-ui.md: "FTS+fuzzy").
 
+    Partial words match too (search-as-you-type: "pol" finds "Pololu"):
+    every typed term is also run as a prefix (`pol:*`) against
+    `search_vector`, so it covers tags and custom-field values, and the whole
+    string is matched as a case-insensitive substring of `name`/
+    `serial_number`. The substring match uses `~*` (`iregex` on an escaped
+    literal), not `icontains`, whose `UPPER(..) LIKE` form cannot use the
+    trigram indexes. Both are skipped when the query uses websearch operators
+    (quotes, `-term`, `or`), so those keep their exact meaning.
+
     Full-text over `search_vector` via **`websearch_to_tsquery('english',
     :q)`** — the exact config/function T1.3's `assets_asset_search_vector_gin`
     GIN index was built for (a different config makes the index ineligible,
@@ -171,11 +181,32 @@ class AssetSearchFilter(BaseFilterBackend):
             return queryset
 
         ts_query = SearchQuery(search, config="english", search_type="websearch")
-        matched = queryset.filter(
+        condition = (
             Q(search_vector=ts_query)
             | Q(name__trigram_similar=search)
             | Q(serial_number__trigram_similar=search)
-        ).annotate(rank=SearchRank(F("search_vector"), ts_query))
+        )
+        rank_query = ts_query
+
+        uses_operators = re.search(r'"|(^|\W)-|(^|\s)or(\s|$)', search, re.IGNORECASE)
+        if not uses_operators:
+            literal = re.escape(search)
+            condition |= Q(name__iregex=literal) | Q(serial_number__iregex=literal)
+            # Only letters/digits reach the raw tsquery, so user input can't
+            # inject tsquery syntax.
+            terms = re.findall(r"[^\W_]+", search)
+            if terms:
+                prefix_query = SearchQuery(
+                    " & ".join(f"{term}:*" for term in terms),
+                    config="english",
+                    search_type="raw",
+                )
+                condition |= Q(search_vector=prefix_query)
+                rank_query = ts_query | prefix_query
+
+        matched = queryset.filter(condition).annotate(
+            rank=SearchRank(F("search_vector"), rank_query)
+        )
 
         if request.query_params.get("ordering"):
             return matched

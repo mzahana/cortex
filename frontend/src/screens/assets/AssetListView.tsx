@@ -53,9 +53,7 @@ export interface AssetListViewProps {
   /** `false` when embedded in a single project's context (the project hub's
    * Assets tab) — the project is already fixed by `fetchAssets`, so showing
    * a redundant "Project" filter dropdown (and sending a `?project=` the
-   * server ignores) would be confusing. Also suppresses the project catalog
-   * lookup fetch/option list and the row's own project name column since
-   * it's always the same value in that context. */
+   * server ignores) would be confusing. Rows still show their project name. */
   showProjectFilter?: boolean;
   /** Only meaningful when `showProjectFilter` is `false`: the fixed project
    * this list is scoped to, used to (a) scope the "New asset"/export CSV
@@ -116,7 +114,7 @@ export function AssetListView({
         const [cats, locs, projs, tgs] = await Promise.all([
           api.listAllCategories({ ordering: "name" }),
           api.listAllLocations({ ordering: "name" }),
-          showProjectFilter ? api.listAllProjects({ ordering: "name" }) : Promise.resolve([]),
+          api.listAllProjects({ ordering: "name" }),
           api.listAllTags({ ordering: "name" }),
         ]);
         if (cancelled) return;
@@ -136,8 +134,7 @@ export function AssetListView({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showProjectFilter]);
+  }, []);
 
   const categoryOptions = useMemo(() => flattenForSelect(buildTree(categories)), [categories]);
   const locationOptions = useMemo(() => flattenForSelect(buildTree(locations)), [locations]);
@@ -213,10 +210,8 @@ export function AssetListView({
   const resolveNames = (assetCategoryId: number, assetLocationId: number | null, assetProjectId: number | null) => ({
     categoryName: categoryNameById.get(assetCategoryId) ?? `Category #${assetCategoryId}`,
     locationName: assetLocationId ? locationNameById.get(assetLocationId) ?? `Location #${assetLocationId}` : "",
-    projectName: showProjectFilter
-      ? assetProjectId
-        ? projectNameById.get(assetProjectId) ?? `Project #${assetProjectId}`
-        : ""
+    projectName: assetProjectId
+      ? projectNameById.get(assetProjectId) ?? `Project #${assetProjectId}`
       : "",
   });
 

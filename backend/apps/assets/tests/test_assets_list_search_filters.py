@@ -237,6 +237,38 @@ class TestAssetListSearch:
         assert resp.status_code == 200
         assert _names(resp) == ["Soldering Iron"]
 
+    @pytest.mark.parametrize("term", ["pol", "Polo", "lolu", "pololu mot", "MD-3", "rob", "("])
+    def test_partial_word_matches(self, client, term):
+        _tenant, category = self._setup(client)
+        _create_asset(
+            client,
+            name="Pololu Motor Driver with a long descriptive name (rev 2)",
+            serial_number="MD-39A-0001",
+            category=category.id,
+        )
+        _create_asset(client, name="Robotis Servo", category=category.id)
+
+        response = client.get("/api/v1/assets/", {"search": term})
+
+        assert response.status_code == 200, response.content
+        expected = {
+            "rob": ["Robotis Servo"],
+        }.get(term, ["Pololu Motor Driver with a long descriptive name (rev 2)"])
+        assert _names(response) == expected
+
+    def test_negated_term_is_not_reintroduced_by_partial_matching(self, client):
+        _tenant, category = self._setup(client)
+        _create_asset(
+            client, name="Pololu Motor board with a long descriptive name", category=category.id
+        )
+        _create_asset(
+            client, name="Pololu Sensor board with a long descriptive name", category=category.id
+        )
+
+        response = client.get("/api/v1/assets/", {"search": "pololu -motor"})
+
+        assert _names(response) == ["Pololu Sensor board with a long descriptive name"]
+
     def test_search_with_no_matches_returns_empty(self, client):
         _tenant, category = self._setup(client)
         _create_asset(client, name="Widget", category=category.id)

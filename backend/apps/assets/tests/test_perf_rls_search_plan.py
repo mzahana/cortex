@@ -76,8 +76,9 @@ def _app_role_dsn() -> str:
     )
 
 
-# The EXACT filtered/ordered/limited SELECT `AssetViewSet` list + `AssetSearchFilter`
-# runs for `?search=<term>` (retired excluded, the 3-way FTS/trgm OR, rank
+# A reduced form of the SELECT `AssetViewSet` list + `AssetSearchFilter` runs (it
+# omits the partial-word conditions: prefix tsquery and `~*` substring matches)
+# for `?search=<term>` (retired excluded, the 3-way FTS/trgm OR, rank
 # ordering, one page). Parameterised so the same text drives the owner and the
 # cortex_app EXPLAIN — the only difference between the two runs is which role
 # (and therefore whether RLS injects its tenant qual), which is the whole point.
