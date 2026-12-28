@@ -20,6 +20,15 @@ matching `## [X.Y.Z]` section here all agree. See "Cutting a release" in
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-28
+
+### Fixed
+
+- **A project's Assets tab no longer labels every asset "General pool".**
+  Each card and table row now shows the project it belongs to.
+- **Asset search now finds partial words.** Typing "pol" finds "Pololu", in
+  names, serial numbers, tags and custom fields.
+
 ## [0.18.3] - 2026-12-16
 
 ### Fixed
